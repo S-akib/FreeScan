@@ -22,10 +22,12 @@ jobs:
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
+            echo "Android SDK manager not found"
             exit 1
           fi
+
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
@@ -35,7 +37,38 @@ jobs:
           gradle-version: '8.9'
 
       - name: Extract project ZIP
-        run: unzip -q FreeScanAndroid-Source.zip -d source
+        run: |
+          unzip -q FreeScanAndroid-Source.zip -d source
+
+      - name: Fix minimum Android SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("source/FreeScanAndroid/app")
+          changed = False
+
+          for name in ("build.gradle", "build.gradle.kts"):
+              p = root / name
+
+              if p.exists():
+                  s = p.read_text()
+
+                  updated, count = re.subn(
+                      r'(\bminSdk(?:Version)?\s*(?:=\s*)?)21\b',
+                      r'\g<1>23',
+                      s
+                  )
+
+                  if count:
+                      p.write_text(updated)
+                      changed = True
+                      print("Updated minimum SDK in", name)
+
+          if not changed:
+              print("No minSdk 21 declaration found; checking project configuration.")
+          PY
 
       - name: Build APK
         working-directory: source/FreeScanAndroid
@@ -47,3 +80,4 @@ jobs:
           name: FreeScan-APK
           path: source/FreeScanAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 7
